@@ -1,93 +1,85 @@
-import { Star, MapPin, BadgeCheck } from 'lucide-react';
-import { Professional } from '../data/types';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { BadgeCheck, MapPin, Star } from 'lucide-react';
+import { isVerified, type Professional } from '../data/types';
+import { formatKES } from '@/lib/format';
 
-interface ProfessionalCardProps {
-  professional: Professional;
-}
+const SKILL_ICONS: Record<string, string> = {
+  Electrician: '⚡',
+  Plumber: '🚰',
+  Cleaner: '🧹',
+};
 
-export default function ProfessionalCard({ professional }: ProfessionalCardProps) {
+const AVAILABILITY_STYLES: Record<Professional['availability'], string> = {
+  'Available Now': 'bg-green-100 text-green-700',
+  'Available Today': 'bg-blue-100 text-blue-700',
+  'Available Tomorrow': 'bg-gray-100 text-gray-600',
+  Busy: 'bg-red-100 text-red-700',
+};
+
+export default function ProfessionalCard({ professional }: { professional: Professional }) {
   const navigate = useNavigate();
 
-  const getSkillIcon = (skill: string) => {
-    switch (skill) {
-      case 'Electrician':
-        return '⚡';
-      case 'Plumber':
-        return '🚰';
-      case 'Cleaner':
-        return '🧹';
-      default:
-        return '🛠️';
-    }
-  };
-
   return (
-    <div
-      onClick={() => navigate(`/professional/${professional.id}`)}
-      className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 hover:shadow-md transition-shadow cursor-pointer"
-    >
+    <article className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md">
       <div className="flex gap-4">
         <div className="relative flex-shrink-0">
           <img
             src={professional.avatar}
-            alt={professional.name}
-            className="w-20 h-20 rounded-xl object-cover"
+            alt=""
+            className="h-20 w-20 rounded-xl object-cover"
+            loading="lazy"
           />
-          {professional.verified && (
-            <div className="absolute -top-1 -right-1 bg-primary rounded-full p-1">
-              <BadgeCheck className="w-4 h-4 text-white" />
+          {isVerified(professional) && (
+            <div className="absolute -right-1 -top-1 rounded-full bg-primary p-1" title="Verified">
+              <BadgeCheck className="h-4 w-4 text-white" />
             </div>
           )}
         </div>
 
-        <div className="flex-1 min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex-1 min-w-0">
-              <h3 className="text-lg font-semibold text-gray-900 truncate">{professional.name}</h3>
-              <div className="flex items-center gap-1 text-gray-600 text-sm mt-0.5">
-                <span>{getSkillIcon(professional.skill)}</span>
+            <div className="min-w-0 flex-1">
+              <h3 className="truncate text-lg font-semibold text-gray-900">
+                <Link to={`/professional/${professional.id}`} className="hover:text-primary">
+                  {professional.name}
+                </Link>
+              </h3>
+              <div className="mt-0.5 flex items-center gap-1 text-sm text-gray-600">
+                <span aria-hidden>{SKILL_ICONS[professional.skill] ?? '🛠️'}</span>
                 <span>{professional.skill}</span>
+                <span className="text-gray-400">·</span>
+                <span>{formatKES(professional.hourlyRate)}/hr</span>
               </div>
             </div>
-            <div className="flex items-center gap-1 bg-amber-50 px-2 py-1 rounded-lg flex-shrink-0">
-              <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-              <span className="font-semibold text-gray-900 text-sm">{professional.rating}</span>
-              <span className="text-gray-500 text-sm">({professional.reviewCount})</span>
+            <div className="flex flex-shrink-0 items-center gap-1 rounded-lg bg-amber-50 px-2 py-1">
+              <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+              <span className="text-sm font-semibold text-gray-900">{professional.rating}</span>
+              <span className="text-sm text-gray-500">({professional.reviewCount})</span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 text-gray-500 text-sm mt-2">
-            <MapPin className="w-4 h-4" />
-            <span>{professional.distance} km away • {professional.location}</span>
+          <div className="mt-2 flex items-center gap-1 text-sm text-gray-500">
+            <MapPin className="h-4 w-4" />
+            <span>
+              {professional.distance} km away • {professional.location}
+            </span>
           </div>
 
-          <div className="flex items-center justify-between mt-3">
-            <div className="text-sm">
-              <span
-                className={`inline-block px-2 py-1 rounded-full text-xs font-medium ${
-                  professional.availability === 'Available Now'
-                    ? 'bg-green-100 text-green-700'
-                    : professional.availability === 'Available Today'
-                    ? 'bg-blue-100 text-blue-700'
-                    : 'bg-gray-100 text-gray-600'
-                }`}
-              >
-                {professional.availability}
-              </span>
-            </div>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                navigate(`/booking/${professional.id}`);
-              }}
-              className="bg-secondary text-white px-4 py-2 rounded-lg font-medium hover:bg-orange-600 transition-colors"
+          <div className="mt-3 flex items-center justify-between">
+            <span
+              className={`inline-block rounded-full px-2 py-1 text-xs font-medium ${AVAILABILITY_STYLES[professional.availability]}`}
             >
-              Book Now
+              {professional.availability}
+            </span>
+            <button
+              onClick={() => navigate(`/booking/${professional.id}`)}
+              className="rounded-lg bg-secondary px-4 py-2 font-medium text-white transition-colors hover:bg-orange-600"
+            >
+              Book now
             </button>
           </div>
         </div>
       </div>
-    </div>
+    </article>
   );
 }

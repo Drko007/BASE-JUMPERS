@@ -1,23 +1,26 @@
-import { useNavigate } from 'react-router';
+import { Link } from 'react-router';
+import type { Skill } from '../data/types';
 
 interface CategoryCardProps {
   icon: string;
   title: string;
   count: number;
-  skill: string;
+  skill: Skill;
 }
 
 export default function CategoryCard({ icon, title, count, skill }: CategoryCardProps) {
-  const navigate = useNavigate();
-
   return (
-    <button
-      onClick={() => navigate(`/search?skill=${skill}`)}
-      className="bg-white rounded-xl p-6 shadow-sm border border-gray-200 hover:shadow-md hover:border-primary/20 transition-all text-center group"
+    <Link
+      to={`/search?skill=${encodeURIComponent(skill)}`}
+      className="group rounded-xl border border-gray-200 bg-white p-6 text-center shadow-sm transition-all hover:border-primary/20 hover:shadow-md"
     >
-      <div className="text-4xl mb-3 group-hover:scale-110 transition-transform">{icon}</div>
-      <h3 className="font-semibold text-gray-900 mb-1">{title}</h3>
-      <p className="text-sm text-gray-500">{count} professionals</p>
-    </button>
+      <div className="mb-3 text-4xl transition-transform group-hover:scale-110" aria-hidden>
+        {icon}
+      </div>
+      <h3 className="mb-1 font-semibold text-gray-900">{title}</h3>
+      <p className="text-sm text-gray-500">
+        {count} {count === 1 ? 'professional' : 'professionals'}
+      </p>
+    </Link>
   );
 }

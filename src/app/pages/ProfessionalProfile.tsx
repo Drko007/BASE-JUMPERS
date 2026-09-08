@@ -1,185 +1,200 @@
-import { useParams, useNavigate } from 'react-router';
-import {
-  ArrowLeft,
-  Star,
-  MapPin,
-  Briefcase,
-  BadgeCheck,
-  Phone,
-  MessageCircle,
-  Calendar,
-} from 'lucide-react';
-import { professionals, reviews } from '../data/mockData';
+import { useNavigate, useParams } from 'react-router';
+import { BadgeCheck, Briefcase, Calendar, Heart, MapPin, Phone, Star } from 'lucide-react';
+import { toast } from 'sonner';
+import BackLink from '../components/layout/BackLink';
+import PageLoader from '../components/layout/PageLoader';
 import ReviewCard from '../components/ReviewCard';
+import NotFound from './NotFound';
+import { useAuth } from '../auth/AuthContext';
+import { useIsSaved, useProfessional, useReviews, useToggleSaved } from '../hooks/queries';
+import { isVerified } from '../data/types';
+import { formatKES } from '@/lib/format';
+import { formatKenyanPhone } from '@/lib/phone';
 
 export default function ProfessionalProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { data: professional, isLoading } = useProfessional(id);
+  const { data: reviews = [] } = useReviews(id);
+  const isCustomer = user?.role === 'customer';
+  const { data: saved = false } = useIsSaved(isCustomer ? user?.id : undefined, id);
+  const toggleSaved = useToggleSaved();
 
-  const professional = professionals.find((p) => p.id === id);
-  const professionalReviews = reviews.filter((r) => r.professionalId === id);
+  if (isLoading) return <PageLoader />;
+  if (!professional || (!isVerified(professional) && user?.role !== 'admin')) return <NotFound />;
 
-  if (!professional) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">Professional not found</h2>
-          <button onClick={() => navigate('/')} className="text-primary hover:underline">
-            Return home
-          </button>
-        </div>
-      </div>
+  const handleSave = () => {
+    if (!user) {
+      navigate(`/login?next=${encodeURIComponent(`/professional/${professional.id}`)}`);
+      return;
+    }
+    toggleSaved.mutate(
+      { userId: user.id, professionalId: professional.id },
+      {
+        onSuccess: (nowSaved) =>
+          toast.success(nowSaved ? 'Saved to your list' : 'Removed from your list'),
+      }
     );
-  }
+  };
+
+  // Contact details are only revealed after a booking is accepted (see docs/ARCHITECTURE.md).
+  const canCall = user?.role === 'admin';
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-40">
-        <div className="max-w-4xl mx-auto px-4 py-4">
-          <button
-            onClick={() => navigate(-1)}
-            className="flex items-center gap-2 text-gray-700 hover:text-gray-900"
-          >
-            <ArrowLeft className="w-5 h-5" />
-            <span>Back</span>
-          </button>
-        </div>
-      </header>
+    <div className="mx-auto max-w-4xl px-4 py-6">
+      <BackLink />
 
-      <div className="max-w-4xl mx-auto px-4 py-6">
-        {/* Profile Header */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
-          <div className="flex flex-col sm:flex-row gap-6">
-            <div className="relative flex-shrink-0">
-              <img
-                src={professional.avatar}
-                alt={professional.name}
-                className="w-32 h-32 rounded-2xl object-cover"
-              />
-              {professional.verified && (
-                <div className="absolute -top-2 -right-2 bg-primary rounded-full p-2">
-                  <BadgeCheck className="w-6 h-6 text-white" />
-                </div>
-              )}
-            </div>
+      <div className="mb-6 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+        <div className="flex flex-col gap-6 sm:flex-row">
+          <div className="relative flex-shrink-0">
+            <img
+              src={professional.avatar}
+              alt={professional.name}
+              className="h-32 w-32 rounded-2xl object-cover"
+            />
+            {isVerified(professional) && (
+              <div
+                className="absolute -right-2 -top-2 rounded-full bg-primary p-2"
+                title="Verified"
+              >
+                <BadgeCheck className="h-6 w-6 text-white" />
+              </div>
+            )}
+          </div>
 
-            <div className="flex-1">
-              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-4">
-                <div>
-                  <h1 className="text-2xl font-bold text-gray-900 mb-1">{professional.name}</h1>
-                  <p className="text-lg text-gray-600 mb-2">{professional.skill}</p>
-                  <div className="flex items-center gap-4 text-sm text-gray-500">
-                    <div className="flex items-center gap-1">
-                      <MapPin className="w-4 h-4" />
-                      <span>{professional.location}</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <Briefcase className="w-4 h-4" />
-                      <span>{professional.yearsOfExperience} years exp.</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 bg-amber-50 px-4 py-2 rounded-xl">
-                  <Star className="w-6 h-6 fill-amber-400 text-amber-400" />
-                  <div>
-                    <div className="text-xl font-bold text-gray-900">{professional.rating}</div>
-                    <div className="text-xs text-gray-500">{professional.reviewCount} reviews</div>
-                  </div>
+          <div className="flex-1">
+            <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h1 className="mb-1 text-2xl font-bold text-gray-900">{professional.name}</h1>
+                <p className="mb-2 text-lg text-gray-600">{professional.skill}</p>
+                <div className="flex flex-wrap items-center gap-4 text-sm text-gray-500">
+                  <span className="flex items-center gap-1">
+                    <MapPin className="h-4 w-4" />
+                    {professional.location}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Briefcase className="h-4 w-4" />
+                    {professional.yearsOfExperience} years experience
+                  </span>
                 </div>
               </div>
+              <div className="flex items-center gap-2 rounded-xl bg-amber-50 px-4 py-2">
+                <Star className="h-6 w-6 fill-amber-400 text-amber-400" />
+                <div>
+                  <div className="text-xl font-bold text-gray-900">{professional.rating}</div>
+                  <div className="text-xs text-gray-500">{professional.reviewCount} reviews</div>
+                </div>
+              </div>
+            </div>
 
-              <p className="text-gray-700 mb-4">{professional.bio}</p>
+            <p className="mb-4 text-gray-700">{professional.bio}</p>
 
-              <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-3">
+              {user?.role !== 'professional' && user?.role !== 'admin' && (
                 <button
                   onClick={() => navigate(`/booking/${professional.id}`)}
-                  className="flex items-center gap-2 bg-secondary text-white px-6 py-3 rounded-lg font-medium hover:bg-orange-600 transition-colors"
+                  className="flex items-center gap-2 rounded-lg bg-secondary px-6 py-3 font-medium text-white transition-colors hover:bg-orange-600"
                 >
-                  <Calendar className="w-5 h-5" />
-                  Book Service
+                  <Calendar className="h-5 w-5" />
+                  Book service
                 </button>
-                <button className="flex items-center gap-2 bg-white border-2 border-primary text-primary px-6 py-3 rounded-lg font-medium hover:bg-primary hover:text-white transition-colors">
-                  <MessageCircle className="w-5 h-5" />
-                  Message
+              )}
+              {(isCustomer || !user) && (
+                <button
+                  onClick={handleSave}
+                  disabled={toggleSaved.isPending}
+                  aria-pressed={saved}
+                  className={`flex items-center gap-2 rounded-lg border-2 px-6 py-3 font-medium transition-colors ${
+                    saved
+                      ? 'border-red-200 bg-red-50 text-red-600'
+                      : 'border-primary text-primary hover:bg-primary hover:text-white'
+                  }`}
+                >
+                  <Heart className={`h-5 w-5 ${saved ? 'fill-red-500 text-red-500' : ''}`} />
+                  {saved ? 'Saved' : 'Save'}
                 </button>
-                <button className="flex items-center gap-2 bg-white border-2 border-gray-300 text-gray-700 px-6 py-3 rounded-lg font-medium hover:bg-gray-50 transition-colors">
-                  <Phone className="w-5 h-5" />
-                  Call
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-gray-200">
-            <div className="text-center">
-              <div className="text-2xl font-bold text-gray-900">{professional.completedJobs}</div>
-              <div className="text-sm text-gray-500">Jobs Completed</div>
-            </div>
-            <div className="text-center">
-              <div className="text-2xl font-bold text-gray-900">{professional.rating}</div>
-              <div className="text-sm text-gray-500">Average Rating</div>
-            </div>
-            <div className="text-center">
-              <div className="text-2xl font-bold text-gray-900">
-                Ksh {professional.hourlyRate}
-              </div>
-              <div className="text-sm text-gray-500">Per Hour</div>
-            </div>
-            <div className="text-center">
-              <div className="text-2xl font-bold text-green-600">{professional.availability}</div>
-              <div className="text-sm text-gray-500">Status</div>
+              )}
+              {canCall && (
+                <a
+                  href={`tel:${professional.phone}`}
+                  className="flex items-center gap-2 rounded-lg border-2 border-gray-300 bg-white px-6 py-3 font-medium text-gray-700 transition-colors hover:bg-gray-50"
+                >
+                  <Phone className="h-5 w-5" />
+                  {formatKenyanPhone(professional.phone)}
+                </a>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Services Offered */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
-          <h2 className="text-xl font-bold text-gray-900 mb-4">Services Offered</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {professional.servicesOffered.map((service, index) => (
-              <div
-                key={index}
-                className="flex items-center gap-2 px-4 py-3 bg-blue-50 rounded-lg"
-              >
-                <div className="w-2 h-2 bg-primary rounded-full"></div>
-                <span className="text-gray-700">{service}</span>
-              </div>
-            ))}
-          </div>
+        <div className="mt-6 grid grid-cols-2 gap-4 border-t border-gray-200 pt-6 sm:grid-cols-4">
+          <Stat label="Jobs completed" value={professional.completedJobs} />
+          <Stat label="Average rating" value={professional.rating} />
+          <Stat label="Per hour" value={formatKES(professional.hourlyRate)} />
+          <Stat label="Status" value={professional.availability} accent />
         </div>
+      </div>
 
-        {/* Portfolio */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
-          <h2 className="text-xl font-bold text-gray-900 mb-4">Portfolio</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <section className="mb-6 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+        <h2 className="mb-4 text-xl font-bold text-gray-900">Services offered</h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {professional.servicesOffered.map((service) => (
+            <div key={service} className="flex items-center gap-2 rounded-lg bg-blue-50 px-4 py-3">
+              <span className="h-2 w-2 rounded-full bg-primary" />
+              <span className="text-gray-700">{service}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {professional.portfolioImages.length > 0 && (
+        <section className="mb-6 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+          <h2 className="mb-4 text-xl font-bold text-gray-900">Portfolio</h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {professional.portfolioImages.map((image, index) => (
-              <div key={index} className="aspect-square rounded-xl overflow-hidden">
+              <div key={image} className="aspect-square overflow-hidden rounded-xl">
                 <img
                   src={image}
-                  alt={`Portfolio ${index + 1}`}
-                  className="w-full h-full object-cover hover:scale-110 transition-transform duration-300"
+                  alt={`${professional.name} portfolio ${index + 1}`}
+                  loading="lazy"
+                  className="h-full w-full object-cover transition-transform duration-300 hover:scale-110"
                 />
               </div>
             ))}
           </div>
-        </div>
+        </section>
+      )}
 
-        {/* Reviews */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-          <h2 className="text-xl font-bold text-gray-900 mb-4">
-            Reviews ({professionalReviews.length})
-          </h2>
-          <div className="space-y-4">
-            {professionalReviews.length > 0 ? (
-              professionalReviews.map((review) => <ReviewCard key={review.id} review={review} />)
-            ) : (
-              <p className="text-gray-500 text-center py-8">No reviews yet</p>
-            )}
-          </div>
+      <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+        <h2 className="mb-4 text-xl font-bold text-gray-900">Reviews ({reviews.length})</h2>
+        <div className="space-y-4">
+          {reviews.length > 0 ? (
+            reviews.map((review) => <ReviewCard key={review.id} review={review} />)
+          ) : (
+            <p className="py-8 text-center text-gray-500">No reviews yet</p>
+          )}
         </div>
+      </section>
+    </div>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  accent,
+}: {
+  label: string;
+  value: string | number;
+  accent?: boolean;
+}) {
+  return (
+    <div className="text-center">
+      <div className={`text-2xl font-bold ${accent ? 'text-green-600' : 'text-gray-900'}`}>
+        {value}
       </div>
+      <div className="text-sm text-gray-500">{label}</div>
     </div>
   );
 }

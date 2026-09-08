@@ -1,261 +1,432 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import {
-  ArrowLeft,
-  Users,
-  CheckCircle,
   AlertTriangle,
-  TrendingUp,
+  Ban,
+  CheckCircle,
+  Flag,
+  RotateCcw,
   Shield,
   Star,
-  Ban,
+  TrendingUp,
+  Users,
+  XCircle,
 } from 'lucide-react';
-import { professionals, bookings } from '../data/mockData';
+import { toast } from 'sonner';
+import EmptyState from '../components/EmptyState';
+import PageLoader from '../components/layout/PageLoader';
+import {
+  useAdminStats,
+  useProfessionals,
+  useReports,
+  useResolveReport,
+  useSetProfessionalStatus,
+} from '../hooks/queries';
+import type { Professional, ProfessionalStatus } from '../data/types';
+import { formatDateTime } from '@/lib/format';
+import { formatKenyanPhone } from '@/lib/phone';
+
+type Tab = 'overview' | 'professionals' | 'reports';
+
+const STATUS_STYLE: Record<ProfessionalStatus, string> = {
+  verified: 'bg-green-100 text-green-700',
+  pending: 'bg-yellow-100 text-yellow-700',
+  rejected: 'bg-gray-100 text-gray-600',
+  suspended: 'bg-red-100 text-red-700',
+};
 
 export default function AdminDashboard() {
-  const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'overview' | 'professionals' | 'reports'>('overview');
+  const [tab, setTab] = useState<Tab>('overview');
+  const [filter, setFilter] = useState<ProfessionalStatus | 'all'>('all');
+  const { data: stats, isLoading } = useAdminStats();
+  const { data: pros = [] } = useProfessionals({ includeUnverified: true, sortBy: 'rating' });
+  const { data: reports = [] } = useReports();
+  const setProStatus = useSetProfessionalStatus();
+  const resolveReport = useResolveReport();
 
-  const pendingVerifications = professionals.filter((p) => !p.verified).length;
-  const totalProfessionals = professionals.length;
-  const totalBookings = bookings.length;
-  const completedBookings = bookings.filter((b) => b.status === 'completed').length;
+  if (isLoading || !stats) return <PageLoader />;
+
+  const changeStatus = (pro: Professional, status: ProfessionalStatus) => {
+    if (
+      status === 'suspended' &&
+      !window.confirm(`Suspend ${pro.name}? They will disappear from search.`)
+    )
+      return;
+    setProStatus.mutate(
+      { id: pro.id, status },
+      {
+        onSuccess: () => toast.success(`${pro.name} is now ${status}`),
+        onError: () => toast.error('Update failed'),
+      }
+    );
+  };
+
+  const visiblePros = filter === 'all' ? pros : pros.filter((p) => p.status === filter);
+  const openReports = reports.filter((r) => r.status === 'open');
+  const proById = new Map(pros.map((p) => [p.id, p]));
+
+  const statCards = [
+    {
+      icon: <Users className="h-6 w-6 text-blue-600" />,
+      bg: 'bg-blue-100',
+      label: 'Professionals',
+      value: stats.totalProfessionals,
+    },
+    {
+      icon: <AlertTriangle className="h-6 w-6 text-yellow-600" />,
+      bg: 'bg-yellow-100',
+      label: 'Pending verification',
+      value: stats.pendingVerifications,
+    },
+    {
+      icon: <CheckCircle className="h-6 w-6 text-green-600" />,
+      bg: 'bg-green-100',
+      label: 'Completed jobs',
+      value: `${stats.completedBookings} / ${stats.totalBookings}`,
+    },
+    {
+      icon: <Flag className="h-6 w-6 text-red-600" />,
+      bg: 'bg-red-100',
+      label: 'Open reports',
+      value: stats.openReports,
+    },
+  ];
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-gray-900 text-white sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <button
-              onClick={() => navigate('/')}
-              className="flex items-center gap-2 hover:text-gray-300"
-            >
-              <ArrowLeft className="w-5 h-5" />
-              <span>Back</span>
-            </button>
-            <h1 className="text-lg font-semibold">Admin Dashboard</h1>
-            <div className="flex items-center gap-2">
-              <Shield className="w-5 h-5" />
-              <span className="text-sm">Admin</span>
-            </div>
-          </div>
-        </div>
-      </header>
+    <div className="mx-auto max-w-7xl px-4 py-6">
+      <div className="mb-6 flex items-center gap-2">
+        <Shield className="h-6 w-6 text-gray-900" />
+        <h1 className="text-2xl font-bold text-gray-900">Admin dashboard</h1>
+      </div>
 
-      <div className="max-w-7xl mx-auto px-4 py-6">
-        {/* Stats Overview */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-            <div className="flex items-center justify-between mb-2">
-              <div className="bg-blue-100 rounded-lg p-3">
-                <Users className="w-6 h-6 text-blue-600" />
-              </div>
-              <span className="text-2xl font-bold text-gray-900">{totalProfessionals}</span>
+      <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+        {statCards.map((s) => (
+          <div key={s.label} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+            <div className="mb-2 flex items-center justify-between">
+              <div className={`${s.bg} rounded-lg p-3`}>{s.icon}</div>
+              <span className="text-2xl font-bold text-gray-900">{s.value}</span>
             </div>
-            <p className="text-sm text-gray-600">Total Professionals</p>
-            <p className="text-xs text-green-600 mt-1">+3 this week</p>
+            <p className="text-sm text-gray-600">{s.label}</p>
           </div>
+        ))}
+      </div>
 
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-            <div className="flex items-center justify-between mb-2">
-              <div className="bg-green-100 rounded-lg p-3">
-                <CheckCircle className="w-6 h-6 text-green-600" />
-              </div>
-              <span className="text-2xl font-bold text-gray-900">{completedBookings}</span>
-            </div>
-            <p className="text-sm text-gray-600">Completed Jobs</p>
-            <p className="text-xs text-green-600 mt-1">+12 this week</p>
-          </div>
-
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-            <div className="flex items-center justify-between mb-2">
-              <div className="bg-yellow-100 rounded-lg p-3">
-                <AlertTriangle className="w-6 h-6 text-yellow-600" />
-              </div>
-              <span className="text-2xl font-bold text-gray-900">{pendingVerifications}</span>
-            </div>
-            <p className="text-sm text-gray-600">Pending Verifications</p>
-            <p className="text-xs text-yellow-600 mt-1">Needs attention</p>
-          </div>
-
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-            <div className="flex items-center justify-between mb-2">
-              <div className="bg-purple-100 rounded-lg p-3">
-                <TrendingUp className="w-6 h-6 text-purple-600" />
-              </div>
-              <span className="text-2xl font-bold text-gray-900">{totalBookings}</span>
-            </div>
-            <p className="text-sm text-gray-600">Total Bookings</p>
-            <p className="text-xs text-green-600 mt-1">+24% this month</p>
-          </div>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex gap-2 mb-6 overflow-x-auto">
+      <div className="mb-6 flex gap-2 overflow-x-auto" role="tablist">
+        {(
+          [
+            ['overview', 'Overview'],
+            ['professionals', `Professionals (${stats.pendingVerifications} pending)`],
+            ['reports', `Reports (${openReports.length})`],
+          ] as const
+        ).map(([key, label]) => (
           <button
-            onClick={() => setActiveTab('overview')}
-            className={`px-6 py-3 rounded-lg font-medium whitespace-nowrap transition-colors ${
-              activeTab === 'overview'
+            key={key}
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={`whitespace-nowrap rounded-lg px-6 py-3 font-medium transition-colors ${
+              tab === key
                 ? 'bg-gray-900 text-white'
-                : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50'
+                : 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
             }`}
           >
-            Overview
+            {label}
           </button>
-          <button
-            onClick={() => setActiveTab('professionals')}
-            className={`px-6 py-3 rounded-lg font-medium whitespace-nowrap transition-colors ${
-              activeTab === 'professionals'
-                ? 'bg-gray-900 text-white'
-                : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50'
-            }`}
-          >
-            Manage Professionals
-          </button>
-          <button
-            onClick={() => setActiveTab('reports')}
-            className={`px-6 py-3 rounded-lg font-medium whitespace-nowrap transition-colors ${
-              activeTab === 'reports'
-                ? 'bg-gray-900 text-white'
-                : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50'
-            }`}
-          >
-            Reports & Reviews
-          </button>
-        </div>
+        ))}
+      </div>
 
-        {/* Content */}
-        {activeTab === 'overview' && (
-          <div className="grid gap-6">
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-              <h2 className="text-xl font-bold text-gray-900 mb-4">Recent Activity</h2>
-              <div className="space-y-4">
-                <div className="flex items-start gap-4 pb-4 border-b border-gray-200">
-                  <div className="bg-green-100 rounded-full p-2">
-                    <CheckCircle className="w-5 h-5 text-green-600" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-gray-900">New professional verified</p>
-                    <p className="text-sm text-gray-500">John Kamau - Electrician</p>
-                    <p className="text-xs text-gray-400 mt-1">2 hours ago</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-4 pb-4 border-b border-gray-200">
-                  <div className="bg-blue-100 rounded-full p-2">
-                    <Users className="w-5 h-5 text-blue-600" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-gray-900">New professional signup</p>
-                    <p className="text-sm text-gray-500">James Otieno - Plumber</p>
-                    <p className="text-xs text-gray-400 mt-1">5 hours ago</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-4">
-                  <div className="bg-yellow-100 rounded-full p-2">
-                    <AlertTriangle className="w-5 h-5 text-yellow-600" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-gray-900">Report submitted</p>
-                    <p className="text-sm text-gray-500">Customer complaint about service quality</p>
-                    <p className="text-xs text-gray-400 mt-1">1 day ago</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-              <h2 className="text-xl font-bold text-gray-900 mb-4">Platform Statistics</h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div>
-                  <p className="text-sm text-gray-600 mb-2">Average Rating</p>
-                  <div className="flex items-center gap-2">
-                    <Star className="w-6 h-6 fill-amber-400 text-amber-400" />
-                    <span className="text-2xl font-bold text-gray-900">4.8</span>
-                  </div>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600 mb-2">Success Rate</p>
-                  <div className="flex items-center gap-2">
-                    <span className="text-2xl font-bold text-green-600">94%</span>
-                  </div>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600 mb-2">Active Users</p>
-                  <div className="flex items-center gap-2">
-                    <span className="text-2xl font-bold text-blue-600">1,247</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'professionals' && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200">
-            <div className="p-6 border-b border-gray-200">
-              <h2 className="text-xl font-bold text-gray-900">Manage Professionals</h2>
-            </div>
-            <div className="divide-y divide-gray-200">
-              {professionals.map((professional) => (
-                <div key={professional.id} className="p-6 hover:bg-gray-50 transition-colors">
-                  <div className="flex items-start gap-4">
-                    <img
-                      src={professional.avatar}
-                      alt={professional.name}
-                      className="w-16 h-16 rounded-xl object-cover"
-                    />
-                    <div className="flex-1">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h3 className="font-semibold text-gray-900">{professional.name}</h3>
-                            {professional.verified && (
-                              <Shield className="w-4 h-4 text-primary" />
-                            )}
-                          </div>
-                          <p className="text-sm text-gray-600">{professional.skill}</p>
-                          <div className="flex items-center gap-4 mt-2 text-sm text-gray-500">
-                            <span className="flex items-center gap-1">
-                              <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                              {professional.rating} ({professional.reviewCount} reviews)
-                            </span>
-                            <span>{professional.completedJobs} jobs</span>
-                          </div>
-                        </div>
-                        <div className="flex gap-2">
-                          {!professional.verified && (
-                            <button className="bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-700 transition-colors">
-                              Verify
-                            </button>
-                          )}
-                          <button className="bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors">
-                            View
-                          </button>
-                          <button className="bg-white border border-red-300 text-red-600 px-4 py-2 rounded-lg text-sm font-medium hover:bg-red-50 transition-colors">
-                            <Ban className="w-4 h-4" />
-                          </button>
-                        </div>
+      {tab === 'overview' && (
+        <div className="grid gap-6 md:grid-cols-2">
+          <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+            <h2 className="mb-4 text-xl font-bold text-gray-900">Needs attention</h2>
+            <ul className="space-y-3">
+              {pros
+                .filter((p) => p.status === 'pending')
+                .map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <img src={p.avatar} alt="" className="h-10 w-10 rounded-lg object-cover" />
+                      <div>
+                        <p className="font-medium text-gray-900">{p.name}</p>
+                        <p className="text-xs text-gray-500">
+                          {p.skill} · joined {formatDateTime(p.createdAt)}
+                        </p>
                       </div>
                     </div>
+                    <button
+                      onClick={() => {
+                        setTab('professionals');
+                        setFilter('pending');
+                      }}
+                      className="text-sm text-primary hover:underline"
+                    >
+                      Review
+                    </button>
+                  </li>
+                ))}
+              {openReports.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="rounded-lg bg-red-100 p-2">
+                      <Flag className="h-5 w-5 text-red-600" />
+                    </div>
+                    <div>
+                      <p className="font-medium text-gray-900">{r.reason}</p>
+                      <p className="text-xs text-gray-500">
+                        {r.reporterName} · {formatDateTime(r.createdAt)}
+                      </p>
+                    </div>
                   </div>
-                </div>
+                  <button
+                    onClick={() => setTab('reports')}
+                    className="text-sm text-primary hover:underline"
+                  >
+                    Open
+                  </button>
+                </li>
               ))}
-            </div>
-          </div>
-        )}
+              {stats.pendingVerifications === 0 && openReports.length === 0 && (
+                <li className="text-sm text-gray-500">All clear.</li>
+              )}
+            </ul>
+          </section>
 
-        {activeTab === 'reports' && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-            <h2 className="text-xl font-bold text-gray-900 mb-6">Reports & Reviews</h2>
-            <div className="text-center py-12">
-              <AlertTriangle className="w-16 h-16 mx-auto text-gray-400 mb-4" />
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">No active reports</h3>
-              <p className="text-gray-500">All reported issues have been resolved</p>
-            </div>
+          <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+            <h2 className="mb-4 text-xl font-bold text-gray-900">Platform statistics</h2>
+            <dl className="grid grid-cols-2 gap-6">
+              <div>
+                <dt className="mb-1 text-sm text-gray-600">Average rating</dt>
+                <dd className="flex items-center gap-2">
+                  <Star className="h-6 w-6 fill-amber-400 text-amber-400" />
+                  <span className="text-2xl font-bold text-gray-900">{stats.averageRating}</span>
+                </dd>
+              </div>
+              <div>
+                <dt className="mb-1 text-sm text-gray-600">Completion rate</dt>
+                <dd className="flex items-center gap-2">
+                  <TrendingUp className="h-6 w-6 text-green-600" />
+                  <span className="text-2xl font-bold text-gray-900">
+                    {stats.totalBookings
+                      ? Math.round((stats.completedBookings / stats.totalBookings) * 100)
+                      : 0}
+                    %
+                  </span>
+                </dd>
+              </div>
+            </dl>
+          </section>
+        </div>
+      )}
+
+      {tab === 'professionals' && (
+        <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 p-6">
+            <h2 className="text-xl font-bold text-gray-900">Manage professionals</h2>
+            <select
+              value={filter}
+              onChange={(e) => setFilter(e.target.value as typeof filter)}
+              className="rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              aria-label="Filter by status"
+            >
+              <option value="all">All statuses</option>
+              <option value="pending">Pending</option>
+              <option value="verified">Verified</option>
+              <option value="rejected">Rejected</option>
+              <option value="suspended">Suspended</option>
+            </select>
           </div>
-        )}
-      </div>
+          {visiblePros.length === 0 ? (
+            <div className="p-6">
+              <EmptyState icon={<Users className="h-16 w-16" />} title="No professionals match" />
+            </div>
+          ) : (
+            <ul className="divide-y divide-gray-200">
+              {visiblePros.map((p) => (
+                <li key={p.id} className="p-6 transition-colors hover:bg-gray-50">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                    <img src={p.avatar} alt="" className="h-16 w-16 rounded-xl object-cover" />
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-semibold text-gray-900">{p.name}</h3>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[p.status]}`}
+                        >
+                          {p.status}
+                        </span>
+                      </div>
+                      <p className="text-sm text-gray-600">
+                        {p.skill} · {p.location} · {formatKenyanPhone(p.phone)}
+                      </p>
+                      <div className="mt-2 flex items-center gap-4 text-sm text-gray-500">
+                        <span className="flex items-center gap-1">
+                          <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                          {p.rating} ({p.reviewCount})
+                        </span>
+                        <span>{p.completedJobs} jobs</span>
+                        <span>{p.yearsOfExperience} yrs</span>
+                      </div>
+                      {p.bio && <p className="mt-2 text-sm text-gray-700">{p.bio}</p>}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {p.status === 'pending' && (
+                        <>
+                          <ActionButton
+                            onClick={() => changeStatus(p, 'verified')}
+                            tone="green"
+                            icon={<CheckCircle className="h-4 w-4" />}
+                          >
+                            Verify
+                          </ActionButton>
+                          <ActionButton
+                            onClick={() => changeStatus(p, 'rejected')}
+                            tone="gray"
+                            icon={<XCircle className="h-4 w-4" />}
+                          >
+                            Reject
+                          </ActionButton>
+                        </>
+                      )}
+                      {p.status === 'verified' && (
+                        <ActionButton
+                          onClick={() => changeStatus(p, 'suspended')}
+                          tone="red"
+                          icon={<Ban className="h-4 w-4" />}
+                        >
+                          Suspend
+                        </ActionButton>
+                      )}
+                      {(p.status === 'suspended' || p.status === 'rejected') && (
+                        <ActionButton
+                          onClick={() => changeStatus(p, 'verified')}
+                          tone="green"
+                          icon={<RotateCcw className="h-4 w-4" />}
+                        >
+                          Reinstate
+                        </ActionButton>
+                      )}
+                      <Link
+                        to={`/professional/${p.id}`}
+                        className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                      >
+                        View
+                      </Link>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {tab === 'reports' && (
+        <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className="border-b border-gray-200 p-6">
+            <h2 className="text-xl font-bold text-gray-900">Reports</h2>
+          </div>
+          {reports.length === 0 ? (
+            <div className="p-6">
+              <EmptyState
+                icon={<AlertTriangle className="h-16 w-16" />}
+                title="No reports"
+                description="Customer reports will appear here"
+              />
+            </div>
+          ) : (
+            <ul className="divide-y divide-gray-200">
+              {reports.map((r) => {
+                const pro = r.professionalId ? proById.get(r.professionalId) : undefined;
+                return (
+                  <li key={r.id} className="flex flex-col gap-3 p-6 sm:flex-row sm:items-start">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-semibold text-gray-900">{r.reason}</h3>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                            r.status === 'open'
+                              ? 'bg-red-100 text-red-700'
+                              : 'bg-green-100 text-green-700'
+                          }`}
+                        >
+                          {r.status}
+                        </span>
+                      </div>
+                      <p className="text-sm text-gray-500">
+                        By {r.reporterName}
+                        {pro && (
+                          <>
+                            {' '}
+                            about{' '}
+                            <Link
+                              to={`/professional/${pro.id}`}
+                              className="text-primary hover:underline"
+                            >
+                              {pro.name}
+                            </Link>
+                          </>
+                        )}{' '}
+                        · {formatDateTime(r.createdAt)}
+                      </p>
+                      <p className="mt-2 text-sm text-gray-700">{r.details}</p>
+                    </div>
+                    <div className="flex gap-2">
+                      {pro && pro.status === 'verified' && (
+                        <ActionButton
+                          onClick={() => changeStatus(pro, 'suspended')}
+                          tone="red"
+                          icon={<Ban className="h-4 w-4" />}
+                        >
+                          Suspend
+                        </ActionButton>
+                      )}
+                      {r.status === 'open' && (
+                        <ActionButton
+                          onClick={() =>
+                            resolveReport.mutate(r.id, {
+                              onSuccess: () => toast.success('Report resolved'),
+                            })
+                          }
+                          tone="green"
+                          icon={<CheckCircle className="h-4 w-4" />}
+                        >
+                          Resolve
+                        </ActionButton>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+function ActionButton({
+  onClick,
+  tone,
+  icon,
+  children,
+}: {
+  onClick: () => void;
+  tone: 'green' | 'gray' | 'red';
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const styles = {
+    green: 'bg-green-600 text-white hover:bg-green-700',
+    gray: 'border border-gray-300 bg-white text-gray-700 hover:bg-gray-50',
+    red: 'border border-red-300 bg-white text-red-600 hover:bg-red-50',
+  }[tone];
+  return (
+    <button
+      onClick={onClick}
+      className={`flex items-center gap-1 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${styles}`}
+    >
+      {icon}
+      {children}
+    </button>
   );
 }

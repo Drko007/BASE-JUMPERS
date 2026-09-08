@@ -1,73 +1,94 @@
-import { useState } from 'react';
-import { useParams, useNavigate } from 'react-router';
-import { ArrowLeft, Upload, MapPin, Calendar, CheckCircle } from 'lucide-react';
-import { professionals } from '../data/mockData';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useNavigate, useParams } from 'react-router';
+import { Calendar, CheckCircle, MapPin, Upload } from 'lucide-react';
+import BackLink from '../components/layout/BackLink';
+import PageLoader from '../components/layout/PageLoader';
+import NotFound from './NotFound';
+import { useAuth } from '../auth/AuthContext';
+import { useCreateBooking, useProfessional } from '../hooks/queries';
+import { isVerified } from '../data/types';
+import { ApiError } from '../services';
+import { formatKES } from '@/lib/format';
+
+const MAX_IMAGES = 5;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+const inputClass =
+  'w-full rounded-lg border border-gray-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary/20';
 
 export default function Booking() {
   const { professionalId } = useParams();
   const navigate = useNavigate();
-  const [submitted, setSubmitted] = useState(false);
-  const [formData, setFormData] = useState({
+  const { user } = useAuth();
+  const { data: professional, isLoading } = useProfessional(professionalId);
+  const createBooking = useCreateBooking();
+
+  const [form, setForm] = useState({
     serviceType: '',
     description: '',
     location: '',
-    preferredDate: '',
-    images: [] as File[],
+    scheduledDate: '',
   });
+  const [images, setImages] = useState<File[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
-  const professional = professionals.find((p) => p.id === professionalId);
+  if (isLoading) return <PageLoader />;
+  if (!professional || !isVerified(professional) || !user) return <NotFound />;
 
-  if (!professional) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">Professional not found</h2>
-          <button onClick={() => navigate('/')} className="text-primary hover:underline">
-            Return home
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitted(true);
-  };
-
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      setFormData({
-        ...formData,
-        images: Array.from(e.target.files),
-      });
+  const handleImages = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    const tooBig = files.find((f) => f.size > MAX_IMAGE_BYTES);
+    if (tooBig) {
+      setError(`${tooBig.name} is larger than 5 MB`);
+      return;
     }
+    setError(null);
+    setImages(files.slice(0, MAX_IMAGES));
   };
 
-  if (submitted) {
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    createBooking.mutate(
+      {
+        professionalId: professional.id,
+        customerId: user.id,
+        serviceType: form.serviceType,
+        description: form.description,
+        location: form.location,
+        scheduledDate: form.scheduledDate || undefined,
+        images,
+      },
+      {
+        onError: (err) =>
+          setError(err instanceof ApiError ? err.message : 'Could not send request. Try again.'),
+      }
+    );
+  };
+
+  if (createBooking.isSuccess) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-        <div className="bg-white rounded-2xl shadow-lg p-8 max-w-md w-full text-center">
-          <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <CheckCircle className="w-12 h-12 text-green-600" />
+      <div className="flex min-h-[70vh] items-center justify-center px-4">
+        <div className="w-full max-w-md rounded-2xl bg-white p-8 text-center shadow-lg">
+          <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-green-100">
+            <CheckCircle className="h-12 w-12 text-green-600" />
           </div>
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">Request Sent!</h2>
-          <p className="text-gray-600 mb-6">
-            Your service request has been sent to {professional.name}. You'll receive a response
-            shortly.
+          <h1 className="mb-2 text-2xl font-bold text-gray-900">Request sent</h1>
+          <p className="mb-6 text-gray-600">
+            {professional.name} has been notified. You'll get an SMS when they respond.
           </p>
           <div className="space-y-3">
             <button
               onClick={() => navigate('/dashboard')}
-              className="w-full bg-primary text-white px-6 py-3 rounded-lg font-medium hover:bg-blue-900 transition-colors"
+              className="w-full rounded-lg bg-primary px-6 py-3 font-medium text-white hover:bg-blue-900"
             >
-              View My Bookings
+              View my bookings
             </button>
             <button
               onClick={() => navigate('/')}
-              className="w-full bg-white border-2 border-gray-300 text-gray-700 px-6 py-3 rounded-lg font-medium hover:bg-gray-50 transition-colors"
+              className="w-full rounded-lg border-2 border-gray-300 bg-white px-6 py-3 font-medium text-gray-700 hover:bg-gray-50"
             >
-              Back to Home
+              Back to home
             </button>
           </div>
         </div>
@@ -75,160 +96,154 @@ export default function Booking() {
     );
   }
 
-  return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-40">
-        <div className="max-w-3xl mx-auto px-4 py-4">
-          <button
-            onClick={() => navigate(-1)}
-            className="flex items-center gap-2 text-gray-700 hover:text-gray-900"
-          >
-            <ArrowLeft className="w-5 h-5" />
-            <span>Back</span>
-          </button>
-        </div>
-      </header>
+  const minDate = new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 16);
 
-      <div className="max-w-3xl mx-auto px-4 py-6">
-        {/* Professional Info */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6">
-          <div className="flex items-center gap-4">
-            <img
-              src={professional.avatar}
-              alt={professional.name}
-              className="w-16 h-16 rounded-xl object-cover"
-            />
-            <div>
-              <h2 className="font-semibold text-gray-900">{professional.name}</h2>
-              <p className="text-gray-600">{professional.skill}</p>
-              <p className="text-sm text-gray-500">{professional.location}</p>
-            </div>
+  return (
+    <div className="mx-auto max-w-3xl px-4 py-6">
+      <BackLink />
+
+      <div className="mb-6 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+        <div className="flex items-center gap-4">
+          <img src={professional.avatar} alt="" className="h-16 w-16 rounded-xl object-cover" />
+          <div>
+            <h2 className="font-semibold text-gray-900">{professional.name}</h2>
+            <p className="text-gray-600">{professional.skill}</p>
+            <p className="text-sm text-gray-500">{professional.location}</p>
           </div>
         </div>
+      </div>
 
-        {/* Booking Form */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-          <h1 className="text-2xl font-bold text-gray-900 mb-6">Request Service</h1>
+      <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+        <h1 className="mb-6 text-2xl font-bold text-gray-900">Request service</h1>
 
-          <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Service Type */}
-            <div>
-              <label className="block text-gray-700 mb-2">Select Service Type</label>
-              <select
-                required
-                value={formData.serviceType}
-                onChange={(e) => setFormData({ ...formData, serviceType: e.target.value })}
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20"
-              >
-                <option value="">Choose a service...</option>
-                {professional.servicesOffered.map((service, index) => (
-                  <option key={index} value={service}>
-                    {service}
-                  </option>
-                ))}
-              </select>
-            </div>
+        {error && (
+          <div role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
 
-            {/* Description */}
-            <div>
-              <label className="block text-gray-700 mb-2">Describe the Issue</label>
-              <textarea
-                required
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Please describe what needs to be done..."
-                rows={4}
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 resize-none"
-              />
-              <p className="text-sm text-gray-500 mt-1">Be as specific as possible</p>
-            </div>
-
-            {/* Location */}
-            <div>
-              <label className="block text-gray-700 mb-2">
-                <MapPin className="w-4 h-4 inline mr-1" />
-                Service Location
-              </label>
-              <input
-                type="text"
-                required
-                value={formData.location}
-                onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                placeholder="Enter your address in Nairobi"
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20"
-              />
-            </div>
-
-            {/* Preferred Date */}
-            <div>
-              <label className="block text-gray-700 mb-2">
-                <Calendar className="w-4 h-4 inline mr-1" />
-                Preferred Date & Time
-              </label>
-              <input
-                type="datetime-local"
-                required
-                value={formData.preferredDate}
-                onChange={(e) => setFormData({ ...formData, preferredDate: e.target.value })}
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20"
-              />
-            </div>
-
-            {/* Image Upload */}
-            <div>
-              <label className="block text-gray-700 mb-2">
-                <Upload className="w-4 h-4 inline mr-1" />
-                Upload Images (Optional)
-              </label>
-              <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-primary transition-colors">
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={handleImageUpload}
-                  className="hidden"
-                  id="image-upload"
-                />
-                <label htmlFor="image-upload" className="cursor-pointer">
-                  <Upload className="w-12 h-12 mx-auto text-gray-400 mb-2" />
-                  <p className="text-gray-600">Click to upload images</p>
-                  <p className="text-sm text-gray-500 mt-1">
-                    Add photos to help the professional understand the job
-                  </p>
-                </label>
-                {formData.images.length > 0 && (
-                  <div className="mt-4">
-                    <p className="text-sm text-gray-700">
-                      {formData.images.length} image(s) selected
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Estimated Cost */}
-            <div className="bg-blue-50 rounded-lg p-4">
-              <div className="flex justify-between items-center">
-                <span className="text-gray-700">Estimated Hourly Rate:</span>
-                <span className="text-xl font-bold text-gray-900">
-                  Ksh {professional.hourlyRate}
-                </span>
-              </div>
-              <p className="text-sm text-gray-500 mt-2">
-                Final cost will be confirmed by the professional based on job requirements
-              </p>
-            </div>
-
-            {/* Submit Button */}
-            <button
-              type="submit"
-              className="w-full bg-secondary text-white px-6 py-4 rounded-lg font-medium hover:bg-orange-600 transition-colors text-lg"
+        <form onSubmit={handleSubmit} className="space-y-6">
+          <div>
+            <label htmlFor="serviceType" className="mb-2 block text-gray-700">
+              Service type
+            </label>
+            <select
+              id="serviceType"
+              required
+              value={form.serviceType}
+              onChange={(e) => setForm({ ...form, serviceType: e.target.value })}
+              className={inputClass}
             >
-              Send Request
-            </button>
-          </form>
-        </div>
+              <option value="">Choose a service…</option>
+              {professional.servicesOffered.map((service) => (
+                <option key={service} value={service}>
+                  {service}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="description" className="mb-2 block text-gray-700">
+              Describe the job
+            </label>
+            <textarea
+              id="description"
+              required
+              minLength={10}
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="What needs to be done? Include anything the fundi should bring."
+              rows={4}
+              className={`${inputClass} resize-none`}
+            />
+            <p className="mt-1 text-sm text-gray-500">Be as specific as possible</p>
+          </div>
+
+          <div>
+            <label htmlFor="location" className="mb-2 block text-gray-700">
+              <MapPin className="mr-1 inline h-4 w-4" />
+              Service location
+            </label>
+            <input
+              id="location"
+              type="text"
+              required
+              value={form.location}
+              onChange={(e) => setForm({ ...form, location: e.target.value })}
+              placeholder="Estate, building and house number, e.g. Kilimani, Rose Apartments B4"
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="scheduledDate" className="mb-2 block text-gray-700">
+              <Calendar className="mr-1 inline h-4 w-4" />
+              Preferred date and time
+            </label>
+            <input
+              id="scheduledDate"
+              type="datetime-local"
+              required
+              min={minDate}
+              value={form.scheduledDate}
+              onChange={(e) => setForm({ ...form, scheduledDate: e.target.value })}
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <span className="mb-2 block text-gray-700">
+              <Upload className="mr-1 inline h-4 w-4" />
+              Photos (optional, up to {MAX_IMAGES})
+            </span>
+            <div className="rounded-lg border-2 border-dashed border-gray-300 p-8 text-center transition-colors hover:border-primary">
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleImages}
+                className="hidden"
+                id="image-upload"
+              />
+              <label htmlFor="image-upload" className="cursor-pointer">
+                <Upload className="mx-auto mb-2 h-12 w-12 text-gray-400" />
+                <p className="text-gray-600">Tap to add photos</p>
+                <p className="mt-1 text-sm text-gray-500">
+                  Photos help the professional quote accurately
+                </p>
+              </label>
+              {images.length > 0 && (
+                <ul className="mt-4 space-y-1 text-sm text-gray-700">
+                  {images.map((f) => (
+                    <li key={f.name}>{f.name}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-lg bg-blue-50 p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-gray-700">Indicative hourly rate</span>
+              <span className="text-xl font-bold text-gray-900">
+                {formatKES(professional.hourlyRate)}
+              </span>
+            </div>
+            <p className="mt-2 text-sm text-gray-500">
+              The professional will confirm the final price before starting. Payment is by M-Pesa
+              once the job is complete.
+            </p>
+          </div>
+
+          <button
+            type="submit"
+            disabled={createBooking.isPending}
+            className="w-full rounded-lg bg-secondary px-6 py-4 text-lg font-medium text-white transition-colors hover:bg-orange-600 disabled:opacity-60"
+          >
+            {createBooking.isPending ? 'Sending…' : 'Send request'}
+          </button>
+        </form>
       </div>
     </div>
   );
